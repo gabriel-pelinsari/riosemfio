@@ -93,3 +93,37 @@ Remove every exposed overhead electrical and telecom wire, tangled cable and imp
 Then add only credible, modest urban improvements a good city government could build: clean sidewalks, restored facades, tidy signage, street trees, working street lights, organized trash bins.
 Do not change the identity of the place, do not add skyscrapers, do not make it look like Europe. It must still clearly be Rio: tropical, colorful, alive. A "Zurique Tropical".
 Photorealistic, same resolution and aspect ratio as the input.`;
+
+export type PhotoLocation = { address?: string; lat?: number; lng?: number };
+
+export function parsePhotoLocation(value: unknown): PhotoLocation | null {
+  if (typeof value !== "string" || value.length > 1024) return null;
+  try {
+    const raw: unknown = JSON.parse(value);
+    if (typeof raw !== "object" || raw === null) return null;
+    const { lat, lng, address } = raw as Record<string, unknown>;
+    const location: PhotoLocation = {};
+    if (typeof address === "string" && address.trim()) location.address = address.trim().slice(0, 180);
+    if (typeof lat === "number" && typeof lng === "number" && lat >= -23.09 && lat <= -22.72 && lng >= -43.81 && lng <= -43.07) {
+      location.lat = Math.round(lat * 100_000) / 100_000;
+      location.lng = Math.round(lng * 100_000) / 100_000;
+    }
+    return Object.keys(location).length ? location : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the public sees: point snapped to ~100 m and no house numbers, so a pin never marks someone's door. */
+export function publicLocation(value: unknown): PhotoLocation | null {
+  const location = parsePhotoLocation(value);
+  if (!location) return null;
+  const address = location.address?.replace(/[,\s]*\b\d+\w*/g, "").replace(/\s+/g, " ").trim();
+  const out: PhotoLocation = {};
+  if (address) out.address = address;
+  if (location.lat != null && location.lng != null) {
+    out.lat = Math.round(location.lat * 1000) / 1000;
+    out.lng = Math.round(location.lng * 1000) / 1000;
+  }
+  return Object.keys(out).length ? out : null;
+}

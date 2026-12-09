@@ -5,8 +5,6 @@ const $ = (s, el = document) => el.querySelector(s);
 async function loadGallery(options) {
   const r = await fetch("/api/gallery", options).then((r) => r.json()).catch(() => null);
   if (!r) return;
-  $("#cap").textContent = r.cap;
-  $("#today").textContent = `Hoje: ${r.today} de ${r.cap}.`;
   $("#empty").hidden = r.photos.length > 0;
   $("#gallery").replaceChildren(...r.photos.map(card));
 }
@@ -33,13 +31,19 @@ function card(p, { eager = false } = {}) {
   }
   $(".cap", fig).textContent = p.caption || "Rio de Janeiro";
   if (p.score_wires != null) $(".tags", fig).textContent = `fio ${p.score_wires}/10`;
-  if (p.credit) {
-    const a = Object.assign(document.createElement("a"), { className: "credit", textContent: p.credit, target: "_blank", rel: "noopener" });
-    if (p.credit_url) a.href = p.credit_url;
-    fig.append(a);
-  }
+  const credit = photoCredit(p);
+  if (credit) fig.append(credit);
   compare(fig);
   return fig;
+}
+
+function photoCredit(photo) {
+  if (!photo.credit) return null;
+  const link = Object.assign(document.createElement("a"), {
+    className: "credit", textContent: photo.credit, target: "_blank", rel: "noopener",
+  });
+  if (photo.credit_url) link.href = photo.credit_url;
+  return link;
 }
 
 /** Before/after: drag the divider, tap the photo or the Antes/Depois buttons to flip. x = % of "antes" showing. */
@@ -166,7 +170,7 @@ async function shrink(file) {
   }
 }
 
-async function upload(file) {
+async function upload(file, location) {
   if (!file || uploading) return;
   if (!/^image\//.test(file.type)) {
     showUploadStatus(trackedPhoto?.status || "error", "Isso não parece uma foto. Escolhe JPG, PNG ou WebP.");
@@ -180,6 +184,7 @@ async function upload(file) {
   try {
     const fd = new FormData();
     fd.append("photo", await shrink(file), "foto.jpg");
+    if (location) fd.append("location", JSON.stringify(location));
     const response = await fetch("/api/upload", { method: "POST", body: fd });
     const photo = await response.json().catch(() => ({}));
     if (!response.ok || typeof photo.id !== "string") {
@@ -260,15 +265,21 @@ async function pollPhoto(photo) {
     readyPhoto = { ...data, id: photo.id };
     if (!photo.seen) showPhotoResult();
     loadGallery({ cache: "no-cache" });
+    document.dispatchEvent(new CustomEvent("photo-ready", { detail: readyPhoto }));
   }
 }
 
 function showPhotoResult() {
-  if (!readyPhoto || photoResult.open || $("#pix").open || document.hidden) return;
-  $("#photo-result-comparison").replaceChildren(card(readyPhoto, { eager: true }));
-  photoResult.showModal();
+  if (!readyPhoto || !showPhotoComparison(readyPhoto)) return;
   trackedPhoto.seen = true;
   rememberPhoto(trackedPhoto);
+}
+
+function showPhotoComparison(photo) {
+  if (photoResult.open || $("#pix").open || $("#photo-place").open || document.hidden) return false;
+  $("#photo-result-comparison").replaceChildren(card(photo, { eager: true }));
+  photoResult.showModal();
+  return true;
 }
 
 openResult.addEventListener("click", showPhotoResult);
@@ -283,14 +294,19 @@ new IntersectionObserver(([entry]) => {
   uploadWires.classList.toggle("in-view", entry.isIntersecting);
 }).observe(uploadWires);
 
-fileInput.addEventListener("change", (e) => upload(e.target.files[0]));
+function selectPhoto(file) {
+  if (typeof stagePhoto === "function") stagePhoto(file);
+  else upload(file);
+}
+
+fileInput.addEventListener("change", (e) => selectPhoto(e.target.files[0]));
 const drop = $("#up");
 drop.addEventListener("dragover", (e) => (e.preventDefault(), drop.classList.add("over")));
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", (e) => {
   e.preventDefault();
   drop.classList.remove("over");
-  upload(e.dataTransfer.files[0]);
+  selectPhoto(e.dataTransfer.files[0]);
 });
 
 // ---------- Pix ----------
@@ -300,6 +316,7 @@ dlg.addEventListener("close", () => {
 });
 const view = (v) => dlg.querySelectorAll("[data-v]").forEach((el) => (el.hidden = el.dataset.v !== v));
 function openPix() {
+  if (photoResult.open || $("#photo-place").open) return;
   view("inicio");
   if (!dlg.open) dlg.showModal();
 }

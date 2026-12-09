@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { IDENTITY_HEADER, mcpAuthorized } from "./auth";
-import { MAX_BYTES, dayKey, sniffImage } from "./core";
+import { MAX_BYTES, dayKey, parsePhotoLocation, publicLocation, sniffImage } from "./core";
 import { handleMcp } from "./mcp";
 import { type Env, PIX_EXPIRES_S, budgets, classify, generate, listPhotos, reclassify, onPixEvent, reject, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
 
@@ -60,11 +60,12 @@ app.post("/api/upload", async (c) => {
   }
 
   const isTest = c.req.header("x-riosemfio-test") === "1" || form?.get("test") === "1";
+  const location = parsePhotoLocation(form?.get("location"));
   const id = crypto.randomUUID();
   const key = `o/${id}`;
   await c.env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: mime } });
-  await c.env.DB.prepare("INSERT INTO photos (id, r2_key, mime, created_at, ip_hash, is_test) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(id, key, mime, Date.now(), await ipHash(ip(c)), +isTest)
+  await c.env.DB.prepare("INSERT INTO photos (id, r2_key, mime, created_at, ip_hash, is_test, location) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, key, mime, Date.now(), await ipHash(ip(c)), +isTest, location ? JSON.stringify(location) : null)
     .run();
   c.executionCtx.waitUntil(classify(c.env, id));
   return c.json({ id, status: "queued" });
@@ -72,11 +73,13 @@ app.post("/api/upload", async (c) => {
 
 app.get("/api/photo/:id", async (c) => {
   const r = await c.env.DB.prepare(
-    "SELECT status, is_rio, ok, score_wires, score_chaos, score_beauty, caption FROM photos WHERE id = ?",
+    `SELECT status, is_rio, ok, score_wires, score_chaos, score_beauty, caption, credit, credit_url,
+        CASE WHEN status = 'generated' AND is_test = 0 THEN location END AS location
+     FROM photos WHERE id = ?`,
   )
     .bind(c.req.param("id"))
-    .first();
-  return r ? c.json(r) : c.json({ error: "não achei" }, 404);
+    .first<Record<string, unknown> & { location: string | null }>();
+  return r ? c.json({ ...r, location: publicLocation(r.location) }) : c.json({ error: "não achei" }, 404);
 });
 
 app.get("/api/gallery", async (c) => {
@@ -87,6 +90,16 @@ app.get("/api/gallery", async (c) => {
   const today = await used(c.env, "gen");
   c.header("cache-control", "public, max-age=60");
   return c.json({ photos: rows.results, today, cap: Number(c.env.DAILY_GEN_CAP) });
+});
+
+app.get("/api/map", async (c) => {
+  const rows = await c.env.DB.prepare(
+    `SELECT id, caption, score_wires, credit, credit_url, location FROM photos
+     WHERE status = 'generated' AND is_test = 0 AND json_extract(location, '$.lat') IS NOT NULL
+     ORDER BY generated_at DESC LIMIT 500`,
+  ).all<{ location: string }>();
+  c.header("cache-control", "public, max-age=60");
+  return c.json({ photos: rows.results.map((photo) => ({ ...photo, location: publicLocation(photo.location) })) });
 });
 
 // Images are public only once generated (classified + made). Admin can see everything.
