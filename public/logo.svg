@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 140" role="img" aria-label="Rio sem Fio">
+  <style>.t{font:900 76px 'Unbounded','Arial Black',Impact,sans-serif;letter-spacing:-3px}</style>
+  <path d="M8 34 Q90 78 170 40" fill="none" stroke="#FF3D8B" stroke-width="7" stroke-linecap="round"/>
+  <path d="M196 30 Q300 -4 400 40 T512 30" fill="none" stroke="#FF3D8B" stroke-width="7" stroke-linecap="round" stroke-dasharray="0 0"/>
+  <circle cx="183" cy="36" r="5" fill="#FFD23F"/>
+  <text class="t" x="6" y="122" fill="#C6FF3D">RIO</text>
+  <text class="t" x="196" y="122" fill="#FFF7E8">SEM</text>
+  <text class="t" x="400" y="122" fill="#FFD23F" font-style="italic">FIO</text>
+</svg>

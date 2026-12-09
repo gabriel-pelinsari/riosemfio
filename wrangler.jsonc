@@ -1,0 +1,31 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "riosemfio",
+  "main": "src/index.ts",
+  "account_id": "55dd6d847f366735ef6e0f860c7bdc51",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "DAILY_GEN_CAP": "20",        // hard cap on generated images per day (BRT)
+    "DAILY_UPLOAD_CAP": "500",    // hard cap on uploads (= vision calls) per day
+    "GEN_PER_CRON": "3",          // max generations per cron tick
+    "CLASSIFY_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "GEMINI_IMAGE_MODEL": "gemini-nano-banana-3"
+  },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/img/*", "/admin/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "riosemfio", "database_id": "3b8b0d2c-6cd9-49fd-8fd5-92c9b1a4dd29", "migrations_dir": "./migrations" }
+  ],
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "riosemfio-photos" }],
+  "ai": { "binding": "AI" },
+  "ratelimits": [
+    { "name": "UPLOAD_LIMIT", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "PIX_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }
+  ],
+  "triggers": { "crons": ["17 * * * *"] },
+  "observability": { "enabled": true }
+}

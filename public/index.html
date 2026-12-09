@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A3B2C">
+<title>Rio sem Fio: o Rio como Zurique Tropical</title>
+<meta name="description" content="Mande uma foto do Rio cheia de fio. A IA tira os fios e mostra a cidade que a gente merece.">
+<meta property="og:title" content="Rio sem Fio">
+<meta property="og:description" content="Mande uma foto do Rio cheia de fio. A IA tira os fios e mostra a cidade que a gente merece.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;900&family=DM+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a href="/" class="brand" aria-label="Rio sem Fio"><img src="/logo.svg" alt="Rio sem Fio" width="200" height="54"></a>
+  <button class="pill pink" data-open-pix>Doar Pix</button>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="kicker">projeto público, gratuito e pessoal</p>
+    <h1>Bota o Rio <span class="hl">sem fio</span>.</h1>
+    <p class="lede">Manda aquela foto do Rio com o céu tomado de fio. A IA escolhe as mais marcantes e devolve a <b>mesma foto</b> sem fiação exposta e com uns cuidados urbanos possíveis. Um <b>Zurique Tropical</b>. Ainda Rio, só que inteiro.</p>
+
+    <form id="up" class="drop">
+      <input id="file" type="file" name="photo" accept="image/jpeg,image/png,image/webp" hidden>
+      <label for="file" class="drop-in">
+        <span class="big">+ manda tua foto</span>
+        <span class="small">JPG, PNG ou WebP, até 8 MB. Só rua do Rio, sem rosto em destaque.</span>
+      </label>
+      <p id="up-msg" class="msg" role="status" aria-live="polite"></p>
+    </form>
+    <p class="fine">Nem toda foto vira imagem: a gente gera no máximo <b id="cap">20</b> por dia, as mais impressionantes primeiro. <span id="today"></span></p>
+  </section>
+
+  <section class="gallery-wrap">
+    <h2>Antes &amp; depois</h2>
+    <p class="sub">Arrasta pra ver o fio sumir.</p>
+    <div id="gallery" class="gallery"></div>
+    <p id="empty" class="empty" hidden>Ainda nenhuma foto gerada. A primeira pode ser a tua.</p>
+  </section>
+
+  <section class="why">
+    <h2>Por que?</h2>
+    <p>Fio pendurado é risco de incêndio, de choque, de queda, e é a cara de uma cidade largada. Enterrar a fiação é caro, mas é possível. Essas imagens são um lembrete do Rio que dá pra ter.</p>
+    <p>A geração de imagem custa dinheiro de verdade. Se curtiu, <button class="link" data-open-pix>manda um Pix</button> de qualquer valor.</p>
+  </section>
+</main>
+
+<footer class="foot">feito no Rio, por um carioca de coração. imagens geradas por IA: são ilustração, não projeto.</footer>
+
+<dialog id="pix" class="pix" aria-labelledby="pix-t">
+  <div data-v="inicio">
+    <h2 id="pix-t">Ajuda a pagar a IA?</h2>
+    <p>Projeto público e gratuito, pessoal. Cada imagem gerada custa. Por favor contribua com um Pix pra pagar a geração de imagem, de qualquer valor.</p>
+    <div class="amounts">
+      <button type="button" data-reais="5">R$ 5</button>
+      <button type="button" data-reais="10">R$ 10</button>
+      <button type="button" data-reais="20">R$ 20</button>
+      <button type="button" data-reais="50">R$ 50</button>
+    </div>
+    <form class="outro" id="pix-outro"><input type="number" min="1" max="1000" step="1" inputmode="numeric" placeholder="outro valor" aria-label="Outro valor em reais"><button>Gerar Pix</button></form>
+    <button type="button" class="nao" data-fecha>Agora não</button>
+  </div>
+  <div data-v="carregando" hidden><p class="dica">Gerando teu Pix…</p></div>
+  <div data-v="qr" hidden>
+    <h2>Pix de <span id="pix-val"></span></h2>
+    <img id="pix-qr" class="qr" alt="QR Code do Pix">
+    <p class="dica">Abre o app do banco e escaneia, ou copia o código abaixo.</p>
+    <div id="pix-code" class="cod"></div>
+    <button type="button" class="pill lime wide" id="pix-copy">Copiar Pix copia e cola</button>
+    <div class="fim"><button type="button" class="nao" data-ir="inicio">Voltar</button><button type="button" class="nao" data-fecha>Fechar</button></div>
+  </div>
+  <div data-v="breve" hidden>
+    <h2>Pix em breve</h2>
+    <p>Ainda estamos ligando a conta de doação. Volta daqui a pouco, e valeu pela vontade.</p>
+    <button type="button" class="nao" data-fecha>Fechar</button>
+  </div>
+  <div data-v="erro" hidden>
+    <h2>Ops</h2>
+    <p id="pix-err"></p>
+    <div class="fim"><button type="button" class="nao" data-ir="inicio">Voltar</button><button type="button" class="nao" data-fecha>Fechar</button></div>
+  </div>
+</dialog>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
