@@ -107,7 +107,7 @@ const PHOTO_STATUS = {
   queued: { step: 1, pending: true, message: "Recebida! A IA tá olhando tua foto…" },
   classified: { step: 2, pending: true, message: "Aprovada! Tua foto entrou na fila. A geração depende do limite diário." },
   generated: { step: 3, message: "Tua foto ficou pronta!" },
-  rejected: { step: 1, message: "Essa não entrou. Manda uma rua do Rio com fios visíveis e sem rosto em destaque." },
+  rejected: { step: 1, message: "Valeu! Essa não entrou. Manda uma rua do Rio com fios visíveis e sem rosto em destaque." },
   failed: { step: 2, message: "Não conseguimos processar essa foto. Tenta enviar outra." },
   missing: { step: -1, message: "Essa foto não está mais disponível. Quer mandar outra?" },
 };
@@ -200,8 +200,16 @@ async function upload(file) {
   }
 }
 
+// Every network loop has a cap: ~40 checks (a few minutes queued, ~15 min in line), then stop until the next visit.
+const MAX_POLLS = 40;
 function schedulePoll(photo, delay) {
   clearTimeout(pollTimer);
+  photo.polls = (photo.polls || 0) + 1;
+  if (photo.polls > MAX_POLLS) {
+    showUploadStatus(photo.status, "Tua foto segue com a gente. Volta mais tarde pra ver o resultado.");
+    progress.classList.remove("is-pending");
+    return;
+  }
   pollTimer = setTimeout(() => pollPhoto(photo), delay);
 }
 
@@ -230,6 +238,10 @@ async function pollPhoto(photo) {
   }
   const lastStatus = photo.status;
   photo.status = status;
+  // Shown once; the next visit starts clean instead of repeating a "não entrou".
+  if (status === "rejected" || status === "failed" || status === "missing") {
+    try { localStorage.removeItem(PHOTO_STORAGE_KEY); } catch {}
+  }
   showUploadStatus(status, undefined, status === "failed" ? PHOTO_STATUS[lastStatus].step : undefined);
   if (status === "classified" && lastStatus !== status && photo.newUpload) {
     pixTimer = setTimeout(() => {
