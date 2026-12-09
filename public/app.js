@@ -2,16 +2,8 @@
 const $ = (s, el = document) => el.querySelector(s);
 
 // ---------- gallery ----------
-const STATUS = {
-  queued: "Recebida! A IA tá olhando tua foto…",
-  classified: "Aprovada! Entrou na fila. As mais impressionantes viram imagem primeiro, até o limite do dia.",
-  generated: "Já virou imagem! Olha na galeria.",
-  rejected: "Valeu! Essa não entrou: precisa ser rua do Rio, com fio aparente e sem rosto em destaque.",
-  failed: "A IA engasgou com essa. Tenta outra foto?",
-};
-
-async function loadGallery() {
-  const r = await fetch("/api/gallery").then((r) => r.json()).catch(() => null);
+async function loadGallery(options) {
+  const r = await fetch("/api/gallery", options).then((r) => r.json()).catch(() => null);
   if (!r) return;
   $("#cap").textContent = r.cap;
   $("#today").textContent = `Hoje: ${r.today} de ${r.cap}.`;
@@ -19,7 +11,7 @@ async function loadGallery() {
   $("#gallery").replaceChildren(...r.photos.map(card));
 }
 
-function card(p) {
+function card(p, { eager = false } = {}) {
   const fig = document.createElement("figure");
   fig.className = "card";
   fig.innerHTML = `<div class="ba" tabindex="0" role="slider" aria-label="Comparar antes e depois"
@@ -33,10 +25,14 @@ function card(p) {
       <button type="button" data-x="100">Antes</button><button type="button" data-x="0">Depois</button>
     </div>
     <figcaption><span class="cap"></span><span class="tags"></span></figcaption>`;
-  $(".before", fig).src = `/img/o/${p.id}`;
-  $(".after", fig).src = `/img/g/${p.id}`;
+  const id = encodeURIComponent(p.id);
+  for (const [selector, version] of [[".before", "o"], [".after", "g"]]) {
+    const img = $(selector, fig);
+    if (eager) img.loading = "eager";
+    img.src = `/img/${version}/${id}`;
+  }
   $(".cap", fig).textContent = p.caption || "Rio de Janeiro";
-  $(".tags", fig).textContent = `fio ${p.score_wires}/10`;
+  if (p.score_wires != null) $(".tags", fig).textContent = `fio ${p.score_wires}/10`;
   if (p.credit) {
     const a = Object.assign(document.createElement("a"), { className: "credit", textContent: p.credit, target: "_blank", rel: "noopener" });
     if (p.credit_url) a.href = p.credit_url;
@@ -98,7 +94,62 @@ function compare(fig) {
 }
 
 // ---------- upload ----------
-const msg = (t) => ($("#up-msg").textContent = t);
+const progress = $("#upload-progress");
+const uploadMessage = $("#up-msg");
+const uploadSteps = progress.querySelectorAll(".upload-steps li");
+const fileInput = $("#file");
+const photoResult = $("#photo-result");
+const openResult = $("#open-photo-result");
+const uploadWires = $(".upload-wires", progress);
+const PHOTO_STORAGE_KEY = "riosemfio:photo";
+const PHOTO_STATUS = {
+  uploading: { step: 0, pending: true, message: "Enviando tua foto…" },
+  queued: { step: 1, pending: true, message: "Recebida! A IA tá olhando tua foto…" },
+  classified: { step: 2, pending: true, message: "Aprovada! Tua foto entrou na fila. A geração depende do limite diário." },
+  generated: { step: 3, message: "Tua foto ficou pronta!" },
+  rejected: { step: 1, message: "Valeu! Essa não entrou. Manda uma rua do Rio com fios visíveis e sem rosto em destaque." },
+  failed: { step: 2, message: "Não conseguimos processar essa foto. Tenta enviar outra." },
+  missing: { step: -1, message: "Essa foto não está mais disponível. Quer mandar outra?" },
+};
+let trackedPhoto;
+let pollTimer;
+let pixTimer;
+let uploading = false;
+let readyPhoto;
+
+function showUploadStatus(status, message, completedStep) {
+  const state = PHOTO_STATUS[status];
+  const activeStep = completedStep ?? state?.step ?? -1;
+  progress.hidden = false;
+  progress.dataset.state = status;
+  progress.classList.toggle("is-pending", Boolean(state?.pending));
+  $(".upload-steps", progress).hidden = !state || state.step < 0;
+  openResult.hidden = status !== "generated";
+  uploadSteps.forEach((step, index) => {
+    step.classList.toggle("complete", index < activeStep);
+    if (index === activeStep) step.setAttribute("aria-current", "step");
+    else step.removeAttribute("aria-current");
+  });
+  const text = message || state?.message;
+  if (uploadMessage.textContent !== text) uploadMessage.textContent = text;
+}
+
+function rememberPhoto(photo) {
+  try {
+    localStorage.setItem(PHOTO_STORAGE_KEY, JSON.stringify({ id: photo.id, seen: photo.seen }));
+  } catch {
+    // A sessão atual continua funcionando quando o navegador bloqueia armazenamento.
+  }
+}
+
+function savedPhoto() {
+  try {
+    const photo = JSON.parse(localStorage.getItem(PHOTO_STORAGE_KEY));
+    return typeof photo?.id === "string" ? photo : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Shrink to <=1600px JPEG in the browser: faster on 4G and cheaper for the vision model. */
 async function shrink(file) {
@@ -116,28 +167,123 @@ async function shrink(file) {
 }
 
 async function upload(file) {
-  if (!file) return;
-  if (!/^image\//.test(file.type)) return msg("Isso não parece uma foto.");
-  msg("Enviando…");
-  const fd = new FormData();
-  fd.append("photo", await shrink(file), "foto.jpg");
-  const r = await fetch("/api/upload", { method: "POST", body: fd });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) return msg(j.error || "Deu ruim no envio. Tenta de novo?");
-  msg(STATUS.queued);
-  poll(j.id, 0);
+  if (!file || uploading) return;
+  if (!/^image\//.test(file.type)) {
+    showUploadStatus(trackedPhoto?.status || "error", "Isso não parece uma foto. Escolhe JPG, PNG ou WebP.");
+    return;
+  }
+  uploading = true;
+  fileInput.disabled = true;
+  clearTimeout(pollTimer);
+  clearTimeout(pixTimer);
+  showUploadStatus("uploading");
+  try {
+    const fd = new FormData();
+    fd.append("photo", await shrink(file), "foto.jpg");
+    const response = await fetch("/api/upload", { method: "POST", body: fd });
+    const photo = await response.json().catch(() => ({}));
+    if (!response.ok || typeof photo.id !== "string") {
+      showUploadStatus(trackedPhoto?.status || "error", photo.error || "Deu ruim no envio. Tenta de novo?");
+      return;
+    }
+    readyPhoto = null;
+    trackedPhoto = { id: photo.id, seen: false, newUpload: true, status: "queued" };
+    rememberPhoto(trackedPhoto);
+    showUploadStatus("queued");
+  } catch {
+    showUploadStatus(trackedPhoto?.status || "error", "Não deu pra enviar a foto. Tenta de novo?");
+  } finally {
+    uploading = false;
+    fileInput.value = "";
+    fileInput.disabled = false;
+    if (trackedPhoto && PHOTO_STATUS[trackedPhoto.status]?.pending) schedulePoll(trackedPhoto, 1500);
+  }
 }
 
-async function poll(id, n) {
-  if (n > 20) return msg("Recebida! A análise tá demorando; tua foto segue na fila.");
-  await new Promise((r) => setTimeout(r, 2500));
-  const j = await fetch(`/api/photo/${id}`).then((r) => r.json()).catch(() => ({}));
-  if (!j.status || j.status === "queued") return poll(id, n + 1);
-  msg(STATUS[j.status] || STATUS.queued);
-  if (j.status === "classified") setTimeout(openPix, 1500);
+// Every network loop has a cap: ~40 checks (a few minutes queued, ~15 min in line), then stop until the next visit.
+const MAX_POLLS = 40;
+function schedulePoll(photo, delay) {
+  clearTimeout(pollTimer);
+  photo.polls = (photo.polls || 0) + 1;
+  if (photo.polls > MAX_POLLS) {
+    showUploadStatus(photo.status, "Tua foto segue com a gente. Volta mais tarde pra ver o resultado.");
+    progress.classList.remove("is-pending");
+    return;
+  }
+  pollTimer = setTimeout(() => pollPhoto(photo), delay);
 }
 
-$("#file").addEventListener("change", (e) => upload(e.target.files[0]));
+async function pollPhoto(photo) {
+  if (photo !== trackedPhoto || uploading || photo.checking) return;
+  photo.checking = true;
+  let data;
+  try {
+    const response = await fetch(`/api/photo/${encodeURIComponent(photo.id)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout?.(8000),
+    });
+    if (response.status === 404) data = { status: "missing" };
+    else if (response.ok) data = await response.json();
+  } catch {
+    // A próxima consulta tenta de novo sem reenviar a foto.
+  } finally {
+    photo.checking = false;
+  }
+  if (photo !== trackedPhoto || uploading) return;
+  const status = data?.status === "removed" ? "missing" : data?.status;
+  if (!Object.hasOwn(PHOTO_STATUS, status)) {
+    showUploadStatus(photo.status, "Tua foto foi recebida. Tentando atualizar o status…");
+    schedulePoll(photo, 10000);
+    return;
+  }
+  const lastStatus = photo.status;
+  photo.status = status;
+  // Shown once; the next visit starts clean instead of repeating a "não entrou".
+  if (status === "rejected" || status === "failed" || status === "missing") {
+    try { localStorage.removeItem(PHOTO_STORAGE_KEY); } catch {}
+  }
+  showUploadStatus(status, undefined, status === "failed" ? PHOTO_STATUS[lastStatus].step : undefined);
+  if (status === "classified" && lastStatus !== status && photo.newUpload) {
+    pixTimer = setTimeout(() => {
+      if (photo === trackedPhoto && photo.status === "classified" && !uploading) openPix();
+    }, 1500);
+  }
+  if (PHOTO_STATUS[status].pending) {
+    if (lastStatus !== status || !photo.statusSince) photo.statusSince = Date.now();
+    const settledInQueue = status === "classified" && Date.now() - photo.statusSince > 60000;
+    const delay = document.hidden || settledInQueue ? 30000 : status === "classified" ? 8000 : 2500;
+    schedulePoll(photo, delay);
+  } else {
+    clearTimeout(pixTimer);
+  }
+  if (status === "generated") {
+    readyPhoto = { ...data, id: photo.id };
+    if (!photo.seen) showPhotoResult();
+    loadGallery({ cache: "no-cache" });
+  }
+}
+
+function showPhotoResult() {
+  if (!readyPhoto || photoResult.open || $("#pix").open || document.hidden) return;
+  $("#photo-result-comparison").replaceChildren(card(readyPhoto, { eager: true }));
+  photoResult.showModal();
+  trackedPhoto.seen = true;
+  rememberPhoto(trackedPhoto);
+}
+
+openResult.addEventListener("click", showPhotoResult);
+photoResult.addEventListener("close", () => openResult.focus({ preventScroll: true }));
+document.addEventListener("visibilitychange", () => {
+  uploadWires.classList.toggle("page-hidden", document.hidden);
+  if (document.hidden || !trackedPhoto || uploading) return;
+  if (PHOTO_STATUS[trackedPhoto.status]?.pending) schedulePoll(trackedPhoto, 0);
+  if (readyPhoto && !trackedPhoto.seen) showPhotoResult();
+});
+new IntersectionObserver(([entry]) => {
+  uploadWires.classList.toggle("in-view", entry.isIntersecting);
+}).observe(uploadWires);
+
+fileInput.addEventListener("change", (e) => upload(e.target.files[0]));
 const drop = $("#up");
 drop.addEventListener("dragover", (e) => (e.preventDefault(), drop.classList.add("over")));
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
@@ -149,6 +295,9 @@ drop.addEventListener("drop", (e) => {
 
 // ---------- Pix ----------
 const dlg = $("#pix");
+dlg.addEventListener("close", () => {
+  if (readyPhoto && !trackedPhoto.seen) showPhotoResult();
+});
 const view = (v) => dlg.querySelectorAll("[data-v]").forEach((el) => (el.hidden = el.dataset.v !== v));
 function openPix() {
   view("inicio");
@@ -192,3 +341,9 @@ $("#pix-copy").addEventListener("click", async () => {
 });
 
 loadGallery();
+const previousPhoto = savedPhoto();
+if (previousPhoto) {
+  trackedPhoto = { ...previousPhoto, status: "queued" };
+  showUploadStatus("queued", "Buscando tua última foto…");
+  pollPhoto(trackedPhoto);
+}
