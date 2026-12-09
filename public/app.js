@@ -295,7 +295,7 @@ new IntersectionObserver(([entry]) => {
 }).observe(uploadWires);
 
 function selectPhoto(file) {
-  if (globalThis.L && typeof stagePhoto === "function") stagePhoto(file);
+  if (typeof stagePhoto === "function") stagePhoto(file);
   else upload(file);
 }
 

@@ -11,7 +11,28 @@ const findPlace = $("#find-place");
 const clearPlace = $("#clear-place");
 const sendWithPlace = $("#send-with-place");
 const openPhotoMap = $("#open-photo-map");
-const mapPinIcon = globalThis.L?.divIcon({ className: "river-pin", iconSize: [30, 30], iconAnchor: [15, 29], popupAnchor: [0, -28] });
+let mapPinIcon;
+let leafletLoading;
+const MAX_SEARCHES = 15; // per staged photo: each one is a click, but keep a ceiling on calls to Data.Rio
+let searchesLeft = MAX_SEARCHES;
+
+/** Leaflet (~150 KB) and OSM tiles load only when someone opens a map, never on page load. */
+function loadLeaflet() {
+  leafletLoading ??= new Promise((resolve, reject) => {
+    const css = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/vendor/leaflet/leaflet.css" });
+    const js = Object.assign(document.createElement("script"), { src: "/vendor/leaflet/leaflet.js" });
+    js.onload = () => {
+      mapPinIcon = L.divIcon({ className: "river-pin", iconSize: [30, 30], iconAnchor: [15, 29], popupAnchor: [0, -28] });
+      resolve();
+    };
+    js.onerror = () => {
+      leafletLoading = undefined;
+      reject(new Error("Leaflet não carregou"));
+    };
+    document.head.append(css, js);
+  });
+  return leafletLoading;
+}
 let pendingPhoto;
 let pendingLocation;
 let thumbnailURL;
@@ -124,17 +145,23 @@ function stagePhoto(file) {
   pendingPhoto = file;
   thumbnailURL = URL.createObjectURL(file);
   $("#place-photo").src = thumbnailURL;
+  searchesLeft = MAX_SEARCHES;
   placePanel.showModal();
-  if (!placeMap) {
-    placeMap = makeRioMap($("#place-map"), 12);
-    placeMap.on("click", ({ latlng }) => {
-      cancelSearch();
-      markLocation({ ...latlng });
-    });
-  }
-  placeMap.invalidateSize();
-  placeMap.setView(CITY_CENTER, 12);
   $("#place-title").focus({ preventScroll: true });
+  loadLeaflet().then(() => {
+    if (!placePanel.open) return;
+    if (!placeMap) {
+      placeMap = makeRioMap($("#place-map"), 12);
+      placeMap.on("click", ({ latlng }) => {
+        cancelSearch();
+        markLocation({ ...latlng });
+      });
+    }
+    placeMap.invalidateSize();
+    placeMap.setView(CITY_CENTER, 12);
+  }).catch(() => {
+    placeSearchMessage.textContent = "O mapa não carregou, mas dá pra enviar a foto assim mesmo.";
+  });
 }
 
 async function searchAddress() {
@@ -147,6 +174,15 @@ async function searchAddress() {
     placeAddress.focus();
     return;
   }
+  if (!placeMap) {
+    placeSearchMessage.textContent = "O mapa ainda está carregando. Tenta de novo em um instante.";
+    return;
+  }
+  if (searchesLeft <= 0) {
+    placeSearchMessage.textContent = "Muitas buscas seguidas. Marca o ponto direto no mapa.";
+    return;
+  }
+  searchesLeft--;
   cancelSearch();
   const request = new AbortController();
   const timeout = setTimeout(() => request.abort(), 7000);
@@ -265,12 +301,20 @@ function updateGalleryMap(photos) {
   drawGalleryPins();
 }
 
-function showGalleryMap() {
+async function showGalleryMap() {
   if (galleryMap) return;
-  if (!globalThis.L) {
-    $("#gallery-map-count").textContent = "O mapa não carregou. Tenta recarregar a página.";
+  const button = $("#show-gallery-map");
+  button.disabled = true;
+  try {
+    await loadLeaflet();
+  } catch {
+    button.disabled = false;
+    $("#gallery-map-count").textContent = "O mapa não carregou. Tenta de novo.";
     return;
   }
+  if (galleryMap) return;
+  button.hidden = true;
+  $("#gallery-map").hidden = false;
   galleryMap = makeRioMap($("#gallery-map"), 11);
   galleryMarkers = L.layerGroup().addTo(galleryMap);
   drawGalleryPins();
@@ -308,6 +352,7 @@ placePanel.addEventListener("cancel", (event) => {
   cancelStagedPhoto();
 });
 $("#pin-map-center").addEventListener("click", () => {
+  if (!placeMap) return;
   cancelSearch();
   markLocation({ ...placeMap.getCenter() });
 });
@@ -329,20 +374,15 @@ placeAddress.addEventListener("keydown", (event) => {
 });
 document.addEventListener("photo-ready", ({ detail }) => {
   mappedPhotoId = detail?.id;
-  openPhotoMap.hidden = !mapPinIcon || !hasMapPoint(detail);
+  openPhotoMap.hidden = !hasMapPoint(detail);
   if (!openPhotoMap.hidden) updateGalleryMap([detail]);
 });
-openPhotoMap.addEventListener("click", () => {
-  showGalleryMap();
+openPhotoMap.addEventListener("click", async () => {
+  await showGalleryMap();
   const marker = galleryMarkers?.getLayers().find((entry) => entry.photoId === mappedPhotoId);
   if (marker) {
     galleryMap.setView(marker.getLatLng(), 15);
     marker.openPopup();
   }
 });
-const galleryMapObserver = new IntersectionObserver(([entry]) => {
-  if (!entry.isIntersecting) return;
-  showGalleryMap();
-  galleryMapObserver.disconnect();
-});
-galleryMapObserver.observe($("#gallery-map"));
+$("#show-gallery-map").addEventListener("click", showGalleryMap);

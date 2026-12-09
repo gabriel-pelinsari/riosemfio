@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { IDENTITY_HEADER, mcpAuthorized } from "./auth";
-import { MAX_BYTES, dayKey, sniffImage } from "./core";
+import { MAX_BYTES, dayKey, parsePhotoLocation, publicLocation, sniffImage } from "./core";
 import { handleMcp } from "./mcp";
 import { type Env, PIX_EXPIRES_S, budgets, classify, generate, listPhotos, reclassify, onPixEvent, reject, take, tick, used, validImgSig, verifyAbacatepay } from "./ops";
 
@@ -11,26 +11,6 @@ const app = new Hono<{ Bindings: Env }>();
 // ---------- helpers ----------
 
 const ip = (c: C) => c.req.header("cf-connecting-ip") ?? "0.0.0.0";
-
-type PhotoLocation = { address?: string; lat?: number; lng?: number };
-
-function parsePhotoLocation(value: unknown): PhotoLocation | null {
-  if (typeof value !== "string" || value.length > 1024) return null;
-  try {
-    const raw: unknown = JSON.parse(value);
-    if (typeof raw !== "object" || raw === null) return null;
-    const { lat, lng, address } = raw as Record<string, unknown>;
-    const location: PhotoLocation = {};
-    if (typeof address === "string" && address.trim()) location.address = address.trim().slice(0, 180);
-    if (typeof lat === "number" && typeof lng === "number" && lat >= -23.09 && lat <= -22.72 && lng >= -43.81 && lng <= -43.07) {
-      location.lat = Math.round(lat * 100_000) / 100_000;
-      location.lng = Math.round(lng * 100_000) / 100_000;
-    }
-    return Object.keys(location).length ? location : null;
-  } catch {
-    return null;
-  }
-}
 
 async function ipHash(addr: string) {
   // Salted with the day: we can rate-limit and spot abuse, never track a person across days.
@@ -99,7 +79,7 @@ app.get("/api/photo/:id", async (c) => {
   )
     .bind(c.req.param("id"))
     .first<Record<string, unknown> & { location: string | null }>();
-  return r ? c.json({ ...r, location: parsePhotoLocation(r.location) }) : c.json({ error: "não achei" }, 404);
+  return r ? c.json({ ...r, location: publicLocation(r.location) }) : c.json({ error: "não achei" }, 404);
 });
 
 app.get("/api/gallery", async (c) => {
@@ -116,10 +96,10 @@ app.get("/api/map", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT id, caption, score_wires, credit, credit_url, location FROM photos
      WHERE status = 'generated' AND is_test = 0 AND json_extract(location, '$.lat') IS NOT NULL
-     ORDER BY generated_at DESC`,
+     ORDER BY generated_at DESC LIMIT 500`,
   ).all<{ location: string }>();
   c.header("cache-control", "public, max-age=60");
-  return c.json({ photos: rows.results.map((photo) => ({ ...photo, location: parsePhotoLocation(photo.location) })) });
+  return c.json({ photos: rows.results.map((photo) => ({ ...photo, location: publicLocation(photo.location) })) });
 });
 
 // Images are public only once generated (classified + made). Admin can see everything.
