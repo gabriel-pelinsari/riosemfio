@@ -136,7 +136,11 @@ function cancelCurrentPlace() {
 
 function locateCurrentPlace() {
   if (!navigator.geolocation) {
-    placeSearchMessage.textContent = "A localização não está disponível. Você pode marcar direto no mapa.";
+    placeSearchMessage.textContent = "Esse navegador não passa a localização. Marca direto no mapa.";
+    return;
+  }
+  if (!placeMap) {
+    placeSearchMessage.textContent = "O mapa ainda está carregando. Tenta de novo em um instante.";
     return;
   }
   cancelSearch();
@@ -148,8 +152,8 @@ function locateCurrentPlace() {
     if (currentPlaceRequest !== token) return;
     cancelCurrentPlace();
     const position = [coords.latitude, coords.longitude];
-    if (!L.latLngBounds([[-23.09, -43.81], [-22.72, -43.07]]).contains(position)) {
-      placeSearchMessage.textContent = "Sua localização está fora do Rio. Marque o local da foto no mapa.";
+    if (!L.latLngBounds(CITY_BOUNDS).contains(position)) {
+      placeSearchMessage.textContent = "Tu não tá no Rio agora. Marca no mapa onde a foto foi tirada.";
       return;
     }
     placeSearchMessage.textContent = "";
