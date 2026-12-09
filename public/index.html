@@ -51,7 +51,10 @@
       </label>
       <dialog id="photo-place" class="photo-place" aria-labelledby="place-title" aria-describedby="place-description">
         <header class="place-heading">
-          <img id="place-photo" alt="">
+          <div class="place-thumbnail">
+            <img id="place-photo" alt="">
+            <span>Tua foto</span>
+          </div>
           <div class="place-heading-copy">
             <h2 id="place-title" tabindex="-1">Onde foi tirada?</h2>
             <p class="sub" id="place-description">Busca um endereço ou toca no mapa. O local é opcional.</p>
@@ -61,22 +64,38 @@
         <div class="place-body">
           <div class="place-search">
             <label for="place-address">Endereço ou ponto de referência</label>
-            <input id="place-address" type="search" placeholder="Ex. Rua do Lavradio" maxlength="160" autocomplete="off">
+            <div class="place-search-field">
+              <span class="place-search-icon" aria-hidden="true"></span>
+              <input id="place-address" type="search" placeholder="Ex. Rua do Lavradio, Centro" maxlength="160" autocomplete="off">
+            </div>
             <button id="find-place" type="button" class="place-action">Buscar no mapa</button>
+            <button id="use-current-place" type="button" class="place-current">
+              <span class="place-crosshair" aria-hidden="true"></span> Usar localização atual
+            </button>
+            <p class="place-tip">Arrasta o mapa e ajusta o centro ou toca direto no local da foto.</p>
             <p id="place-search-message" class="place-hint" role="status"></p>
             <p class="place-hint">Ruas do <a href="https://pgeo3.rio.rj.gov.br/arcgis/rest/services/CadLog/Trechos_Logradouros/MapServer" target="_blank" rel="noopener">Data.Rio</a>.</p>
             <ul id="place-results" class="place-results" aria-label="Endereços encontrados" hidden></ul>
             <p id="place-selected" class="place-selected" role="status" hidden></p>
             <button id="clear-place" type="button" class="link" hidden>Remover ponto</button>
           </div>
-          <div class="place-map-wrap">
+          <div id="place-map-wrap" class="place-map-wrap">
             <div id="place-map" class="place-map" role="region" aria-label="Escolher o local da foto no mapa do Rio"></div>
-            <button id="pin-map-center" type="button" class="place-action">Marcar no centro do mapa</button>
+            <button id="recenter-place-map" type="button" class="place-map-control">
+              <span class="place-crosshair" aria-hidden="true"></span> Centralizar
+            </button>
+            <div class="place-map-target" aria-hidden="true">
+              <span>Arrasta o mapa pra marcar</span>
+              <i class="river-pin"></i>
+            </div>
+            <button id="pin-map-center" type="button" class="place-map-control">Marcar no centro do mapa</button>
           </div>
         </div>
         <footer class="place-footer">
           <button id="cancel-place" type="button" class="place-cancel">Cancelar</button>
-          <button id="send-with-place" type="submit" class="pill lime">Enviar sem localização</button>
+          <button id="send-with-place" type="submit" class="pill lime">
+            <span id="place-send-label">Enviar sem localização</span><span class="place-arrow" aria-hidden="true"></span>
+          </button>
         </footer>
       </dialog>
       <div class="upload-progress" id="upload-progress" hidden>

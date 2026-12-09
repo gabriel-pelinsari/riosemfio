@@ -9,7 +9,9 @@ const placeSearchMessage = $("#place-search-message");
 const placeSelected = $("#place-selected");
 const findPlace = $("#find-place");
 const clearPlace = $("#clear-place");
-const sendWithPlace = $("#send-with-place");
+const sendWithPlace = $("#place-send-label");
+const useCurrentPlace = $("#use-current-place");
+const placeMapWrap = $("#place-map-wrap");
 const openPhotoMap = $("#open-photo-map");
 let mapPinIcon;
 let leafletLoading;
@@ -39,6 +41,7 @@ let thumbnailURL;
 let placeMap;
 let placeMarker;
 let searchRequest;
+let currentPlaceRequest;
 let galleryMap;
 let galleryMarkers;
 const mapPhotos = new Map();
@@ -50,7 +53,7 @@ function makeRioMap(element, zoom) {
   }).setView(CITY_CENTER, zoom);
   map.attributionControl.setPrefix(false);
   const local = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-  const tiles = local ? "https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}.png" : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+  const tiles = local ? "https://tiles.stadiamaps.com/tiles/osm_bright/{z}/{x}/{y}.png" : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
   const osm = '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const attribution = local
     ? '© <a href="https://stadiamaps.com/">Stadia Maps</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · ' + osm
@@ -90,6 +93,8 @@ function markLocation(location) {
     return;
   }
   pendingLocation = location;
+  cancelCurrentPlace();
+  placeMapWrap.classList.add("has-pin");
   if (placeMarker) placeMarker.setLatLng(point);
   else placeMarker = L.marker(point, { icon: mapPinIcon, keyboard: false, interactive: false }).addTo(placeMap);
   placeSelected.textContent = location.address || "Ponto marcado no mapa";
@@ -100,6 +105,7 @@ function markLocation(location) {
 
 function removePin() {
   pendingLocation = null;
+  placeMapWrap.classList.remove("has-pin");
   if (placeMarker) {
     placeMarker.remove();
     placeMarker = null;
@@ -123,8 +129,46 @@ function cancelSearch() {
   placeSearchMessage.textContent = "";
 }
 
+function cancelCurrentPlace() {
+  currentPlaceRequest = undefined;
+  useCurrentPlace.disabled = false;
+}
+
+function locateCurrentPlace() {
+  if (!navigator.geolocation) {
+    placeSearchMessage.textContent = "Esse navegador não passa a localização. Marca direto no mapa.";
+    return;
+  }
+  if (!placeMap) {
+    placeSearchMessage.textContent = "O mapa ainda está carregando. Tenta de novo em um instante.";
+    return;
+  }
+  cancelSearch();
+  const token = Symbol();
+  currentPlaceRequest = token;
+  useCurrentPlace.disabled = true;
+  placeSearchMessage.textContent = "Buscando tua localização…";
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    if (currentPlaceRequest !== token) return;
+    cancelCurrentPlace();
+    const position = [coords.latitude, coords.longitude];
+    if (!L.latLngBounds(CITY_BOUNDS).contains(position)) {
+      placeSearchMessage.textContent = "Tu não tá no Rio agora. Marca no mapa onde a foto foi tirada.";
+      return;
+    }
+    placeSearchMessage.textContent = "";
+    markLocation({ lat: position[0], lng: position[1] });
+    placeMap.setView(position, 16);
+  }, () => {
+    if (currentPlaceRequest !== token) return;
+    cancelCurrentPlace();
+    placeSearchMessage.textContent = "Não deu pra acessar a localização. Busca o endereço ou marca no mapa.";
+  }, { timeout: 8000, maximumAge: 60000 });
+}
+
 function closePlacePanel() {
   cancelSearch();
+  cancelCurrentPlace();
   placeAddress.value = "";
   removePin();
   pendingPhoto = null;
@@ -356,20 +400,31 @@ $("#pin-map-center").addEventListener("click", () => {
   cancelSearch();
   markLocation({ ...placeMap.getCenter() });
 });
+$("#recenter-place-map").addEventListener("click", () => {
+  if (pendingLocation) placeMap.panTo([pendingLocation.lat, pendingLocation.lng], { animate: false });
+  else placeMap.setView(CITY_CENTER, 12);
+});
+useCurrentPlace.addEventListener("click", locateCurrentPlace);
 clearPlace.addEventListener("click", () => {
+  cancelCurrentPlace();
   placeAddress.value = "";
   removePin();
   placeAddress.focus({ preventScroll: true });
 });
-findPlace.addEventListener("click", searchAddress);
+findPlace.addEventListener("click", () => {
+  cancelCurrentPlace();
+  searchAddress();
+});
 placeAddress.addEventListener("input", () => {
   cancelSearch();
+  cancelCurrentPlace();
   if (pendingLocation?.address) removePin();
   updatePlaceAction();
 });
 placeAddress.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();
+  cancelCurrentPlace();
   searchAddress();
 });
 document.addEventListener("photo-ready", ({ detail }) => {
