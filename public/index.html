@@ -99,13 +99,22 @@
         </footer>
       </dialog>
       <div class="upload-progress" id="upload-progress" hidden>
-        <div class="upload-wires" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="upload-summary">
+          <img id="upload-thumbnail" class="upload-thumbnail" alt="" hidden>
+          <div class="upload-copy" role="status" aria-atomic="true">
+            <p id="up-title" class="upload-title"></p>
+            <p id="up-msg" class="upload-note"></p>
+          </div>
+        </div>
         <ol class="upload-steps" aria-label="Etapas da foto">
-          <li>Envio</li><li>Análise</li><li>Resultado</li>
+          <li><span class="upload-node" aria-hidden="true"></span><strong>Envio</strong><span class="upload-step-detail"></span></li>
+          <li><span class="upload-node" aria-hidden="true"></span><strong>Análise</strong><span class="upload-step-detail"></span></li>
+          <li><span class="upload-node" aria-hidden="true"></span><strong>Resultado</strong><span class="upload-step-detail"></span></li>
         </ol>
-        <p id="up-msg" class="msg" role="status"></p>
-        <button type="button" id="open-photo-result" class="pill lime" hidden>Ver antes e depois</button>
-        <a id="open-photo-map" class="link" href="#mapa-das-fotos" hidden>Ver no mapa</a>
+        <div class="upload-actions">
+          <button type="button" id="open-photo-result" class="pill lime" hidden>Ver antes e depois</button>
+          <a id="open-photo-map" class="link" href="#mapa-das-fotos" hidden>Ver no mapa</a>
+        </div>
       </div>
     </form>
     </div>

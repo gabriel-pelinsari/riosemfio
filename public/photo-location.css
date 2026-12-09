@@ -1,4 +1,3 @@
-#open-photo-map { margin-left: 12px; }
 .upload-progress:not([data-state="generated"]) #open-photo-map { display: none; }
 .photo-place {
   width: min(960px, 100% - 32px);
