@@ -3,7 +3,7 @@
 deco.chat room: e77e7d7478bb (`.deco-chat`).
 
 Rio sem Fio: people upload photos of Rio; Workers AI scores them (Rio? safe? wires, chaos, beauty);
-an hourly cron sends the best-ranked ones to Gemini Nano Banana 3, which returns the same photo
+an hourly cron sends the best-ranked ones to Nano Banana 3 via OpenRouter (`IMAGE_MODEL`), which returns the same photo
 without exposed wires ("Zurique Tropical"). Gallery shows before/after. Pix donations via AbacatePay.
 
 One Worker (Hono, `src/index.ts`), pure logic in `src/core.ts` (tested in `tests/`), static page in
@@ -11,12 +11,18 @@ One Worker (Hono, `src/index.ts`), pure logic in `src/core.ts` (tested in `tests
 account (`account_id` in `wrangler.jsonc`).
 
 ## Rules that keep it from going viral-broke
-- `DAILY_GEN_CAP` (default 20) is taken atomically in D1 **before** each paid Gemini call and never
-  given back. Failures count. Never add a path that calls Gemini without `take(env, "gen", cap)`.
+- `DAILY_GEN_CAP` (default 20) is taken atomically in D1 **before** each paid OpenRouter image call and never
+  given back. Failures count. Never add a path that calls the image model without `take(env, "gen", cap)`.
 - `DAILY_UPLOAD_CAP` bounds vision calls; uploads are also rate-limited per IP and Origin-checked.
 - Failed classify/generate is marked `failed` and never retried automatically (no retry storms).
 - Images are served only when `status = 'generated'` and not test. Originals stay private otherwise.
 - Test uploads: header `x-riosemfio-test: 1` sets `is_test = 1`, excluded from gallery and cron.
+
+## Shipping (standing approval from Gui)
+Don't ask before shipping in this project. Every change goes out as a PR that is merged right away
+(`gh pr create` then `gh pr merge --squash`; GitHub auto-merge isn't available on this private
+repo), then deployed from `main` (`bun run deploy`, until Workers Builds deploys on push). Still: `bun run check`
+and `bun test` green first, never force-push `main`, and never weaken the cost caps above.
 
 ## Run
 ```bash
@@ -24,6 +30,8 @@ bun install && bun run check && bun test
 cp .dev.vars.example .dev.vars && bun run dev      # :8787
 bun run deploy                                      # migrations + deploy
 ```
-Secrets (`wrangler secret put`): `ADMIN_TOKEN`, `GEMINI_API_KEY`, `ABACATEPAY_API_KEY`.
+Secrets (`wrangler secret put`): `ADMIN_TOKEN`, `OPENROUTER_API_KEY`, `ABACATEPAY_API_KEY`.
+Project-specific OpenRouter key: `scripts/openrouter-key.sh riosemfio <limit_usd>` (needs a
+provisioning key in Keychain `openrouter-provisioning` or `~/.config/openrouter/provisioning`).
 Admin: `curl -H "authorization: Bearer $ADMIN_TOKEN" https://<host>/admin/photos` (also
 `POST /admin/generate/:id`, `/admin/classify/:id`, `/admin/reject/:id`, `/admin/tick`).
